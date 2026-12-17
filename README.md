@@ -46,6 +46,15 @@ pio run -e buzztest -t upload -t monitor   # бузер
 pio run -e vibrotest -t upload -t monitor  # вібромотор
 ```
 
+Лічильник часу ESP32 переповнюється кожні ~49.7 доби роботи. Щоб перевірити, що пристрій це переживає, не чекаючи сім тижнів, є збірки з годинником, зсунутим на 2 хвилини до переповнення. Для щоденного використання їх не заливати:
+
+```bash
+pio run -e node_a_wrap -t upload -t monitor
+pio run -e node_b_wrap -t upload -t monitor
+```
+
+У Serial-моніторі команди `ping` і `send <текст>` дають поганяти радіо без клавіатури.
+
 Перед збіркою заміни `CRYPTO_KEY` в `include/config.h`. Ключ у репозиторії публічний і навмисно однаковий на обох пристроях — постав свій і тримай його однаковим на обох.
 
 ## Керування
@@ -246,6 +255,15 @@ pio run -e keytest -t upload -t monitor    # keypad matrix
 pio run -e buzztest -t upload -t monitor   # buzzer
 pio run -e vibrotest -t upload -t monitor  # vibration motor
 ```
+
+The ESP32 millisecond counter wraps every ~49.7 days of uptime. To check that the units survive it without waiting seven weeks, there are builds whose clock starts two minutes before the wrap. Don't use them day to day:
+
+```bash
+pio run -e node_a_wrap -t upload -t monitor
+pio run -e node_b_wrap -t upload -t monitor
+```
+
+In the serial monitor, `ping` and `send <text>` exercise the radio without the keypad.
 
 Set your own `CRYPTO_KEY` in `include/config.h` before building. The key in the repository is public and identical on both units by design — change it, and keep it the same on both.
 

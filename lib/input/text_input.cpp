@@ -1,5 +1,6 @@
 #include "text_input.h"
 #include "config.h"
+#include "timing.h"
 
 struct KeyLetters
 {
@@ -57,7 +58,7 @@ void inputDigit(char digit)
 
   const KeyLetters *layout = layoutUa ? LAYOUT_UA : LAYOUT_LAT;
   uint8_t d = digit - '0';
-  uint32_t now = millis();
+  uint32_t now = nowMs();
 
   bool sameKey = (digit == lastDigit) && (now - lastPressAt < MULTITAP_MS);
   if (sameKey && lastLetterLen > 0)

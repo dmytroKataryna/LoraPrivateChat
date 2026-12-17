@@ -1,4 +1,5 @@
 #include "log.h"
+#include "timing.h"
 #include <stdarg.h>
 
 static const char *NAMES[] = {"ERROR", "WARN", "INFO", "DEBUG"};
@@ -28,10 +29,10 @@ void logWrite(uint8_t level, const char *fmt, ...)
 
     // Час від старту: без нього незрозуміло, чи події йшли підряд,
     // чи з паузою в хвилину
-    Serial.printf("[%8lu] [%-5s] %s\n", millis(), name, msg);
+    Serial.printf("[%8lu] [%-5s] %s\n", nowMs(), name, msg);
 
     // Сюди ж потім стане запис у кільцевий буфер:
-    logStore(level, millis(), msg);
+    logStore(level, nowMs(), msg);
 }
 
 void logStore(uint8_t level, uint32_t timestamp, const char *msg)

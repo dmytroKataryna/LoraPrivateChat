@@ -1,6 +1,7 @@
 #include <Arduino.h>
 
 #include "config.h"
+#include "timing.h"
 #include "keypad.h"
 #include "history.h"
 #include "text_input.h"
@@ -10,6 +11,7 @@
 #include "power.h"
 #include "version.h"
 #include "cli.h"
+#include "log.h"
 
 // ===========================================================================
 // Тест дальності
@@ -19,7 +21,7 @@ static uint8_t rangeSent = 0;
 static uint8_t rangeOk = 0;
 static float rangeBest = -999;
 static float rangeWorst = 999;
-static uint32_t rangeNextAt = 0;
+static Timeout rangeGap;
 
 static void rangeStart()
 {
@@ -28,7 +30,7 @@ static void rangeStart()
   rangeOk = 0;
   rangeBest = -999;
   rangeWorst = 999;
-  rangeNextAt = 0;
+  rangeGap.stop(); // перший ping одразу
   uiSetStatus("тест 0/" + String(RANGE_TEST_COUNT));
 }
 
@@ -54,8 +56,10 @@ static String signalInfo()
          "dB  " + String(linkAirtimeMs()) + "ms";
 }
 
+// Події радіо пишемо в лог без тексту повідомлень: чат приватний
 static void onIncoming(const String &text)
 {
+  LOG_I("rx: %u bytes, %s", text.length(), signalInfo().c_str());
   historyAdd(HIST_IN, text);
   powerWake(); // піднімаємо екран, далі звук і вібрація
   uiSetSignal(signalInfo());
@@ -70,6 +74,7 @@ static void onIncoming(const String &text)
 
 static void onDelivered(const String &text)
 {
+  LOG_I("delivered, retries %u", linkRetries());
   // У стрічку потрапляє лише підтверджене
   historyAdd(HIST_OUT, text);
   uiSetSignal(signalInfo()); // ACK теж прилетів по радіо
@@ -80,12 +85,14 @@ static void onDelivered(const String &text)
 static void onFailed(const String &text)
 {
   (void)text;
+  LOG_W("not delivered");
   uiSetStatus("не доставлено");
   signalFailed();
 }
 
 static void onPong(uint32_t rtt, float local, float remote)
 {
+  LOG_I("pong: %lu ms, %.0f/%.0f dBm", rtt, local, remote);
   if (rangeActive)
   {
     rangeOk++;
@@ -111,6 +118,7 @@ static void onPong(uint32_t rtt, float local, float remote)
 
 static void onPingLost()
 {
+  LOG_W("ping lost");
   if (rangeActive)
   {
     uiSetStatus("тест " + String(rangeOk) + "/" + String(rangeSent) + "  --");
@@ -135,8 +143,8 @@ static void powerOff()
   signalShutdown();
 
   // Даємо мелодії й вібрації доіграти до сну
-  uint32_t until = millis() + 600;
-  while (millis() < until)
+  uint32_t start = nowMs();
+  while (nowMs() - start < 600)
   {
     periphTick();
     delay(10);
@@ -361,10 +369,10 @@ void loop()
     if (cur != holdKey)
     {
       holdKey = cur;
-      holdSince = millis();
+      holdSince = nowMs();
     }
     else if (holdKey == 'D' && holdSince &&
-             millis() - holdSince > POWER_HOLD_MS)
+             nowMs() - holdSince > POWER_HOLD_MS)
     {
       holdSince = 0; // щоб не спрацювало двічі
       powerOff();
@@ -375,7 +383,7 @@ void loop()
 #endif
 
   // Тест дальності: серія ping з паузою, статистика в кінці
-  if (rangeActive && !linkPinging() && millis() > rangeNextAt)
+  if (rangeActive && !linkPinging() && rangeGap.expired())
   {
     if (rangeSent >= RANGE_TEST_COUNT)
     {
@@ -384,7 +392,7 @@ void loop()
     else if (linkPing())
     {
       rangeSent++;
-      rangeNextAt = millis() + RANGE_TEST_GAP_MS;
+      rangeGap.start(RANGE_TEST_GAP_MS);
       uiInvalidate();
     }
   }

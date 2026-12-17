@@ -1,5 +1,6 @@
 #include "keypad.h"
 #include "config.h"
+#include "timing.h"
 
 static const uint8_t ROWS[4] = {KEY_ROW0, KEY_ROW1, KEY_ROW2, KEY_ROW3};
 static const uint8_t COLS[4] = {KEY_COL0, KEY_COL1, KEY_COL2, KEY_COL3};
@@ -71,7 +72,7 @@ static char scanRaw()
 char keypadPoll()
 {
   char raw = scanRaw();
-  uint32_t now = millis();
+  uint32_t now = nowMs();
 
   // Сигнал змінився — почати відлік стабільності заново
   if (raw != rawPrev)

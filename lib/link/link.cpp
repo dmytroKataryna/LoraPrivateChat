@@ -1,5 +1,6 @@
 #include "link.h"
 #include "config.h"
+#include "timing.h"
 
 #include <SPI.h>
 #include <RadioLib.h>
@@ -53,19 +54,23 @@ static bool waitingAck = false;
 static uint16_t pendingSeq = 0;
 static String pendingText = "";
 static uint8_t retries = 0;
-static uint32_t ackDeadline = 0;
+static Timeout ackTimer;
 
 static bool waitingPong = false;
 static uint16_t pingSeq = 0;
 static uint32_t pingSentAt = 0;
-static uint32_t pingDeadline = 0;
+static Timeout pingTimer;
 
-static uint16_t lastRxSeq = 0xFFFF;
+// Останній прийнятий пакет: щоб не показувати повтор двічі
+static bool rxSeen = false;
+static uint16_t lastRxSession = 0;
+static uint16_t lastRxSeq = 0;
 static float rssi = 0;
 static float snr = 0;
 static uint32_t airtimeMs = 0;
 
-static uint32_t nextTxAllowed = 0;
+// Пауза після передачі за нормою duty cycle
+static Timeout airPause;
 
 static LinkTextHandler onMessage = nullptr;
 static LinkTextHandler onDelivered = nullptr;
@@ -129,7 +134,7 @@ static void IRAM_ATTR onRadioEvent()
 
 static bool sendRaw(uint8_t type, uint16_t seq, const String &text)
 {
-  if (millis() < nextTxAllowed)
+  if (!airPause.expired())
   {
     return false;
   }
@@ -160,12 +165,12 @@ static bool sendRaw(uint8_t type, uint16_t seq, const String &text)
 
   cryptPayload(h, payload, CRC_LEN + len);
 
-  uint32_t t0 = millis();
+  uint32_t t0 = nowMs();
   int state = radio.transmit(buf, sizeof(Header) + CRC_LEN + len);
-  uint32_t airtime = millis() - t0;
+  uint32_t airtime = nowMs() - t0;
 
   airtimeMs = airtime;
-  nextTxAllowed = millis() + airtime * (100 / DUTY_CYCLE_PERCENT);
+  airPause.start(airtime * (100 / DUTY_CYCLE_PERCENT));
 
   // Радіо напівдуплексне: поки передаємо — не чуємо.
   // Без цього рядка приймач оглухне назавжди.
@@ -251,7 +256,7 @@ static void handleIncoming()
       waitingPong = false;
       if (onPong)
       {
-        onPong(millis() - pingSentAt, rssi, text.toFloat());
+        onPong(nowMs() - pingSentAt, rssi, text.toFloat());
       }
     }
     return;
@@ -263,10 +268,15 @@ static void handleIncoming()
   // Підтверджуємо завжди: попередній ACK міг загубитись
   sendRaw(TYPE_ACK, h.seq, "");
 
-  if (h.seq == lastRxSeq)
+  // Дублікат — той самий seq із тієї самої сесії. Після перезавантаження
+  // співрозмовника seq знову йде з 1, і без перевірки сесії його перше
+  // повідомлення могло збігтися з останнім старим і тихо загубитись.
+  if (rxSeen && h.session == lastRxSession && h.seq == lastRxSeq)
   {
     return; // дублікат, наверх не віддаємо
   }
+  rxSeen = true;
+  lastRxSession = h.session;
   lastRxSeq = h.seq;
 
   if (onMessage)
@@ -319,7 +329,7 @@ bool linkSend(const String &text)
   }
 
   waitingAck = true;
-  ackDeadline = millis() + ACK_TIMEOUT_MS;
+  ackTimer.start(ACK_TIMEOUT_MS);
   return true;
 }
 
@@ -337,8 +347,8 @@ bool linkPing()
   }
 
   waitingPong = true;
-  pingSentAt = millis();
-  pingDeadline = pingSentAt + PING_TIMEOUT_MS;
+  pingSentAt = nowMs();
+  pingTimer.start(PING_TIMEOUT_MS);
   return true;
 }
 
@@ -350,7 +360,11 @@ void linkTick()
     handleIncoming();
   }
 
-  if (waitingPong && millis() > pingDeadline)
+  // Знімаємо паузу вчасно, навіть якщо довго нічого не передаємо:
+  // інакше через 49.7 доби простою вона б "ожила" на кілька секунд
+  airPause.expired();
+
+  if (waitingPong && pingTimer.expired())
   {
     waitingPong = false;
     if (onPingLost)
@@ -359,7 +373,7 @@ void linkTick()
     }
   }
 
-  if (!waitingAck || millis() <= ackDeadline)
+  if (!waitingAck || !ackTimer.expired())
   {
     return;
   }
@@ -377,12 +391,12 @@ void linkTick()
   if (sendRaw(TYPE_MSG, pendingSeq, pendingText))
   {
     retries++;
-    ackDeadline = millis() + ACK_TIMEOUT_MS;
+    ackTimer.start(ACK_TIMEOUT_MS);
   }
   else
   {
     // Ефір ще в паузі — не спалюємо спробу даремно
-    ackDeadline = nextTxAllowed + ACK_TIMEOUT_MS;
+    ackTimer.start(airPause.left() + ACK_TIMEOUT_MS);
   }
 }
 
@@ -400,8 +414,7 @@ uint32_t linkAirtimeMs() { return airtimeMs; }
 
 uint32_t linkAirWaitMs()
 {
-  uint32_t now = millis();
-  return now < nextTxAllowed ? nextTxAllowed - now : 0;
+  return airPause.left();
 }
 
 void linkOnMessage(LinkTextHandler h) { onMessage = h; }

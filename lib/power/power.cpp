@@ -1,5 +1,6 @@
 #include "power.h"
 #include "config.h"
+#include "timing.h"
 #include "ui.h"
 #include "link.h"
 
@@ -51,7 +52,7 @@ void powerBegin()
   }
 
   standby = false;
-  lastActivity = millis();
+  lastActivity = nowMs();
 }
 
 static void enterStandby()
@@ -70,7 +71,7 @@ static void leaveStandby()
   setCpuFrequencyMhz(240);
   standby = false;
   uiWake();
-  lastActivity = millis();
+  lastActivity = nowMs();
 }
 
 void powerNoteActivity()
@@ -79,7 +80,7 @@ void powerNoteActivity()
   {
     leaveStandby();
   }
-  lastActivity = millis();
+  lastActivity = nowMs();
 }
 
 void powerWake()
@@ -88,7 +89,7 @@ void powerWake()
   {
     leaveStandby();
   }
-  lastActivity = millis();
+  lastActivity = nowMs();
 }
 
 bool powerIsStandby() { return standby; }
@@ -133,7 +134,7 @@ void powerSleepNow()
 void powerTick()
 {
 #if ENABLE_SLEEP && HAS_KEYPAD
-  uint32_t idle = millis() - lastActivity;
+  uint32_t idle = nowMs() - lastActivity;
 
   if (!standby && idle > SCREEN_TIMEOUT_MS)
   {

@@ -1,5 +1,6 @@
 #include "peripherals.h"
 #include "config.h"
+#include "timing.h"
 
 #define BUZZ_CHANNEL 0
 
@@ -44,17 +45,18 @@ static const Note MELODY_SENT[] = {
 static const Note *melody = nullptr;
 static uint8_t melodyLen = 0;
 static uint8_t melodyIdx = 0;
-static uint32_t noteUntil = 0;
+static Timeout noteTimer;
 
 static Note singleNote[1];
-static uint32_t vibroOff = 0;
+static bool vibroOn = false;
+static Timeout vibroTimer;
 
 static void playMelody(const Note *notes, uint8_t len)
 {
   melody = notes;
   melodyLen = len;
   melodyIdx = 0;
-  noteUntil = 0; // перша нота почнеться на найближчому tick
+  noteTimer.stop(); // перша нота почнеться на найближчому tick
 }
 
 void periphBegin()
@@ -81,14 +83,14 @@ void vibrate(uint16_t ms)
 {
 #if HAS_VIBRO
   digitalWrite(PIN_VIBRO, HIGH);
+  vibroOn = true;
 
   // Швидкий набір: якщо мотор ще крутиться, не вкорочуємо імпульс,
   // а відсуваємо вимкнення. Інакше при частих натисках ротор
   // не встигає розігнатись і відгук зникає зовсім.
-  uint32_t until = millis() + ms;
-  if (until > vibroOff)
+  if (vibroTimer.left() < ms)
   {
-    vibroOff = until;
+    vibroTimer.start(ms);
   }
 #else
   (void)ms;
@@ -139,9 +141,7 @@ void signalSent()
 
 void periphTick()
 {
-  uint32_t now = millis();
-
-  if (melody && now >= noteUntil)
+  if (melody && noteTimer.expired())
   {
     if (melodyIdx >= melodyLen)
     {
@@ -152,15 +152,15 @@ void periphTick()
     {
       const Note &n = melody[melodyIdx++];
       ledcWriteTone(BUZZ_CHANNEL, n.freq); // 0 = тиша
-      noteUntil = now + n.ms;
+      noteTimer.start(n.ms);
     }
   }
 
 #if HAS_VIBRO
-  if (vibroOff && now > vibroOff)
+  if (vibroOn && vibroTimer.expired())
   {
     digitalWrite(PIN_VIBRO, LOW);
-    vibroOff = 0;
+    vibroOn = false;
   }
 #endif
 }

@@ -1,6 +1,7 @@
 #include "cli.h"
 #include "version.h"
 #include "log.h"
+#include "link.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -20,6 +21,8 @@ static void cmdHelp()
     Serial.println("log          останні записи логу");
     Serial.println("log 0..3     рівень: 0=error 1=warn 2=info 3=debug");
     Serial.println("stats        лічильники радіо");
+    Serial.println("ping         перевірити зв'язок із другою платою");
+    Serial.println("send <текст> надіслати повідомлення");
     Serial.println("help         цей список");
     Serial.println();
 }
@@ -78,6 +81,46 @@ static void cmdLog(const char *arg)
     Serial.printf("log level = %d (%s)\n", want, logLevelName(want));
 }
 
+// Радіо можна поганяти без клавіатури. Результат (pong, доставлено,
+// не доставлено) приходить пізніше й видно в лозі.
+static void cmdPing()
+{
+    if (linkPinging())
+    {
+        Serial.println("still waiting for pong");
+    }
+    else if (linkPing())
+    {
+        Serial.println("ping sent");
+    }
+    else
+    {
+        Serial.printf("air busy, wait %lu ms\n", linkAirWaitMs());
+    }
+}
+
+static void cmdSend(const char *arg)
+{
+    if (arg == nullptr || arg[0] == '\0')
+    {
+        Serial.println("usage: send <text>");
+        return;
+    }
+
+    if (linkBusy())
+    {
+        Serial.println("still waiting for ACK");
+    }
+    else if (linkSend(String(arg)))
+    {
+        Serial.println("sent");
+    }
+    else
+    {
+        Serial.printf("air busy, wait %lu ms\n", linkAirWaitMs());
+    }
+}
+
 static void cmdStats()
 {
     Serial.println();
@@ -99,8 +142,9 @@ static void execute(char *line)
         return;
     }
 
-    // Хтось набере VERSION — приводимо до нижнього регістру
-    for (char *p = line; *p; p++)
+    // Хтось набере VERSION — приводимо до нижнього регістру.
+    // Тільки саму команду: текст після send має лишитись як є.
+    for (char *p = line; *p && *p != ' '; p++)
     {
         *p = (char)tolower((unsigned char)*p);
     }
@@ -126,6 +170,14 @@ static void execute(char *line)
     else if (strcmp(line, "stats") == 0)
     {
         cmdStats();
+    }
+    else if (strcmp(line, "ping") == 0)
+    {
+        cmdPing();
+    }
+    else if (strcmp(line, "send") == 0)
+    {
+        cmdSend(arg);
     }
     else if (strcmp(line, "help") == 0 || strcmp(line, "?") == 0)
     {

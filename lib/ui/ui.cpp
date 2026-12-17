@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "config.h"
+#include "timing.h"
 #include "history.h"
 #include "text_input.h"
 #include "peripherals.h"
@@ -135,7 +136,7 @@ static void drawChat()
   oled.setFont(FONT_SMALL);
 
   // --- 1. Сигнал: RSSI, SNR і тривалість пакета в ефірі ---
-  bool fresh = (millis() - statusAt) < STATUS_HOLD_MS;
+  bool fresh = (nowMs() - statusAt) < STATUS_HOLD_MS;
   if (fresh)
   {
     row(8, status);
@@ -276,7 +277,7 @@ void uiWake()
 void uiSetStatus(const String &s)
 {
   status = s;
-  statusAt = millis();
+  statusAt = nowMs();
   dirty = true;
 }
 
@@ -366,7 +367,7 @@ void uiFatal(const String &line1, const String &line2)
 void uiTick()
 {
   // Перемальовуємо не частіше 10 разів на секунду
-  if (!dirty || millis() - lastDraw < 100)
+  if (!dirty || nowMs() - lastDraw < 100)
   {
     return;
   }
@@ -387,6 +388,6 @@ void uiTick()
   }
 
   oled.sendBuffer();
-  lastDraw = millis();
+  lastDraw = nowMs();
   dirty = false;
 }

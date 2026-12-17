@@ -1,4 +1,5 @@
 #include "history.h"
+#include "timing.h"
 #include <Preferences.h>
 
 #define NVS_NAMESPACE "msglog"
@@ -68,7 +69,7 @@ void historyAdd(uint8_t dir, const String &text)
   }
 
   dirty = true;
-  dirtyAt = millis();
+  dirtyAt = nowMs();
 }
 
 uint8_t historySize()
@@ -105,7 +106,7 @@ void historyFlush()
 
 void historyTick()
 {
-  if (dirty && millis() - dirtyAt > FLUSH_DELAY_MS)
+  if (dirty && nowMs() - dirtyAt > FLUSH_DELAY_MS)
   {
     historyFlush();
   }
